@@ -171,18 +171,17 @@ exports.bookFlight = async (req, res) => {
 };
 
 // Get user bookings
+// Get user bookings
 exports.getUserBookings = async (req, res) => {
   try {
     const userId = req.user._id;
+    const userBookings = [];
     
-    // Find all flights where user has bookings
+    // 1. Get Flight Bookings
     const flights = await FlightModel.find({
       'bookings.userId': userId
-    })
-    .populate('vendorId', 'name orgName');
+    }).populate('vendorId', 'name orgName');
     
-    // Get bookings for this user from all flights
-    const userBookings = [];
     for (const flight of flights) {
       if (flight.bookings && flight.bookings.length > 0) {
         const userFlightBookings = flight.bookings.filter(
@@ -191,6 +190,7 @@ exports.getUserBookings = async (req, res) => {
         
         userFlightBookings.forEach(booking => {
           userBookings.push({
+            type: 'flight',
             bookingId: booking._id,
             flightId: flight._id,
             flightName: flight.flightName,
@@ -206,11 +206,195 @@ exports.getUserBookings = async (req, res) => {
         });
       }
     }
+
+    // 2. Get Hotel Bookings
+    const hotels = await HotelModel.find({
+      'bookings.userId': userId
+    }).populate('vendorId', 'name orgName');
+
+    for (const hotel of hotels) {
+      if (hotel.bookings && hotel.bookings.length > 0) {
+        const userHotelBookings = hotel.bookings.filter(
+          booking => booking.userId && booking.userId.toString() === userId.toString()
+        );
+
+        userHotelBookings.forEach(booking => {
+          userBookings.push({
+            type: 'hotel',
+            bookingId: booking._id,
+            hotelId: hotel._id,
+            hotelName: hotel.hotelName,
+            location: hotel.location,
+            costPerNight: hotel.costPerNight,
+            vendorName: hotel.vendorId?.orgName || hotel.vendorId?.name || 'N/A',
+            roomsBooked: booking.roomsBooked,
+            totalPrice: hotel.costPerNight * booking.roomsBooked,
+            bookedAt: booking.createdAt || hotel.createdAt
+          });
+        });
+      }
+    }
+    // 3. Get Holiday Bookings
+    const holidays = await HolidayModel.find({
+      'bookings.userId': userId
+    }).populate('vendorId', 'name orgName');
+
+    for (const holiday of holidays) {
+      if (holiday.bookings && holiday.bookings.length > 0) {
+        const userHolidayBookings = holiday.bookings.filter(
+          booking => booking.userId && booking.userId.toString() === userId.toString()
+        );
+
+        userHolidayBookings.forEach(booking => {
+          userBookings.push({
+            type: 'holiday',
+            bookingId: booking._id,
+            holidayId: holiday._id,
+            packageName: holiday.packageName,
+            location: holiday.location,
+            travelers: booking.travelers,
+            date: booking.date,
+            totalPrice: holiday.cost * booking.travelers,
+            vendorName: holiday.vendorId?.orgName || holiday.vendorId?.name || 'N/A',
+            bookedAt: booking.createdAt || holiday.createdAt
+          });
+        });
+      }
+    }
+
+    // 4. Get Guide Bookings
+    const guides = await GuideModel.find({
+      'bookings.userId': userId
+    }).populate('vendorId', 'name orgName');
+
+    for (const guide of guides) {
+      if (guide.bookings && guide.bookings.length > 0) {
+        const userGuideBookings = guide.bookings.filter(
+          booking => booking.userId && booking.userId.toString() === userId.toString()
+        );
+
+        userGuideBookings.forEach(booking => {
+          userBookings.push({
+            type: 'guide',
+            bookingId: booking._id,
+            guideId: guide._id,
+            guideName: guide.name,
+            location: guide.location,
+            date: booking.date,
+            hours: booking.hours,
+            totalPrice: guide.pricePerHour * booking.hours,
+            vendorName: guide.vendorId?.orgName || guide.vendorId?.name || 'N/A',
+            bookedAt: booking.createdAt || guide.createdAt
+          });
+        });
+      }
+    }
+
+    // 5. Get Currency Bookings
+    const currencies = await CurrencyModel.find({
+      'bookings.userId': userId
+    }).populate('vendorId', 'name orgName');
+
+    for (const currency of currencies) {
+      if (currency.bookings && currency.bookings.length > 0) {
+        const userCurrencyBookings = currency.bookings.filter(
+          booking => booking.userId && booking.userId.toString() === userId.toString()
+        );
+
+        userCurrencyBookings.forEach(booking => {
+          userBookings.push({
+            type: 'currency',
+            bookingId: booking._id,
+            currencyId: currency._id,
+            currencyType: currency.currencyType,
+            location: currency.location,
+            amount: booking.amount,
+            rate: currency.rate,
+            totalCost: booking.amount * currency.rate,
+            vendorName: currency.vendorId?.orgName || currency.vendorId?.name || 'N/A',
+            bookedAt: booking.createdAt || currency.createdAt
+          });
+        });
+      }
+    }
+
+    // 6. Get Event Bookings
+    const events = await EventModel.find({
+      'bookings.userId': userId
+    }).populate('vendorId', 'name orgName');
+
+    for (const event of events) {
+      if (event.bookings && event.bookings.length > 0) {
+        const userEventBookings = event.bookings.filter(
+          booking => booking.userId && booking.userId.toString() === userId.toString()
+        );
+
+        userEventBookings.forEach(booking => {
+          userBookings.push({
+            type: 'event',
+            bookingId: booking._id,
+            eventId: event._id,
+            eventName: event.eventName,
+            location: event.location,
+            eventDate: event.eventDate,
+            ticketsBooked: booking.ticketsBooked,
+            totalPrice: event.price * booking.ticketsBooked,
+            vendorName: event.vendorId?.orgName || event.vendorId?.name || 'N/A',
+            bookedAt: booking.createdAt || event.createdAt
+          });
+        });
+      }
+    }
     
     // Sort by booking date (newest first)
     userBookings.sort((a, b) => new Date(b.bookedAt) - new Date(a.bookedAt));
     
     res.status(200).json(userBookings);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Book a hotel
+exports.bookHotel = async (req, res) => {
+  try {
+    const { hotelId, roomsBooked } = req.body;
+    const userId = req.user._id;
+    
+    if (!hotelId || !roomsBooked || roomsBooked <= 0) {
+      return res.status(400).json({ message: 'Hotel ID and number of rooms are required' });
+    }
+    
+    const hotel = await HotelModel.findById(hotelId);
+    if (!hotel) {
+      return res.status(404).json({ message: 'Hotel not found' });
+    }
+    
+    if (hotel.availableRooms < roomsBooked) {
+      return res.status(400).json({ 
+        message: `Only ${hotel.availableRooms} rooms available` 
+      });
+    }
+    
+    hotel.availableRooms -= roomsBooked;
+    hotel.bookings.push({
+      userId: userId,
+      roomsBooked: roomsBooked
+    });
+    
+    await hotel.save();
+    
+    res.status(200).json({ 
+      message: 'Hotel booked successfully',
+      booking: {
+        hotelId: hotel._id,
+        hotelName: hotel.hotelName,
+        location: hotel.location,
+        roomsBooked: roomsBooked,
+        totalPrice: hotel.costPerNight * roomsBooked,
+        availableRooms: hotel.availableRooms
+      }
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -239,6 +423,49 @@ exports.getAllHotels = async (req, res) => {
       .sort(sortObj);
     
     res.status(200).json(hotels);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Book a holiday package
+exports.bookHoliday = async (req, res) => {
+  try {
+    const { holidayId, travelers, date } = req.body;
+    const userId = req.user._id;
+    
+    if (!holidayId || !travelers || !date) {
+      return res.status(400).json({ message: 'Holiday ID, travelers, and date are required' });
+    }
+    
+    const holiday = await HolidayModel.findById(holidayId);
+    if (!holiday) {
+      return res.status(404).json({ message: 'Holiday package not found' });
+    }
+    
+    if (holiday.status !== 'available') {
+      return res.status(400).json({ message: 'This package is not available' });
+    }
+    
+    holiday.bookings.push({
+      userId: userId,
+      travelers: travelers,
+      date: new Date(date)
+    });
+    
+    await holiday.save();
+    
+    res.status(200).json({ 
+      message: 'Holiday package booked successfully',
+      booking: {
+        holidayId: holiday._id,
+        packageName: holiday.packageName,
+        location: holiday.location,
+        travelers: travelers,
+        date: date,
+        totalPrice: holiday.cost * travelers
+      }
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -294,6 +521,52 @@ exports.getAllShops = async (req, res) => {
   }
 };
 
+// Book a guide
+exports.bookGuide = async (req, res) => {
+  try {
+    const { guideId, date, hours } = req.body;
+    const userId = req.user._id;
+    
+    if (!guideId || !date || !hours) {
+      return res.status(400).json({ message: 'Guide ID, date, and hours are required' });
+    }
+    
+    const guide = await GuideModel.findById(guideId);
+    if (!guide) {
+      return res.status(404).json({ message: 'Guide not found' });
+    }
+    
+    if (guide.status !== 'free') {
+      return res.status(400).json({ message: 'Guide is currently occupied' });
+    }
+    
+    guide.bookings.push({
+      userId: userId,
+      date: new Date(date),
+      hours: hours
+    });
+    
+    // Optional: Update status if needed, but for now we allow multiple bookings on different dates
+    // guide.status = 'occupied'; 
+    
+    await guide.save();
+    
+    res.status(200).json({ 
+      message: 'Guide booked successfully',
+      booking: {
+        guideId: guide._id,
+        guideName: guide.name,
+        location: guide.location,
+        date: date,
+        hours: hours,
+        totalPrice: guide.pricePerHour * hours
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 // Get all guides
 exports.getAllGuides = async (req, res) => {
   try {
@@ -327,6 +600,48 @@ exports.getAllGuides = async (req, res) => {
   }
 };
 
+// Book currency
+exports.bookCurrency = async (req, res) => {
+  try {
+    const { currencyId, amount } = req.body;
+    const userId = req.user._id;
+    
+    if (!currencyId || !amount || amount <= 0) {
+      return res.status(400).json({ message: 'Currency ID and amount are required' });
+    }
+    
+    const currency = await CurrencyModel.findById(currencyId);
+    if (!currency) {
+      return res.status(404).json({ message: 'Currency exchange not found' });
+    }
+    
+    if (currency.status !== 'in stock') {
+      return res.status(400).json({ message: 'Currency is currently out of stock' });
+    }
+    
+    currency.bookings.push({
+      userId: userId,
+      amount: amount
+    });
+    
+    await currency.save();
+    
+    res.status(200).json({ 
+      message: 'Currency reserved successfully',
+      booking: {
+        currencyId: currency._id,
+        currencyType: currency.currencyType,
+        location: currency.location,
+        amount: amount,
+        rate: currency.rate,
+        totalCost: amount * currency.rate
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 // Get all currency exchanges
 exports.getAllCurrency = async (req, res) => {
   try {
@@ -355,6 +670,51 @@ exports.getAllCurrency = async (req, res) => {
       .sort(sortObj);
     
     res.status(200).json(currencies);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Book an event
+exports.bookEvent = async (req, res) => {
+  try {
+    const { eventId, ticketsBooked } = req.body;
+    const userId = req.user._id;
+    
+    if (!eventId || !ticketsBooked || ticketsBooked <= 0) {
+      return res.status(400).json({ message: 'Event ID and number of tickets are required' });
+    }
+    
+    const event = await EventModel.findById(eventId);
+    if (!event) {
+      return res.status(404).json({ message: 'Event not found' });
+    }
+    
+    if (event.availableTickets < ticketsBooked) {
+      return res.status(400).json({ 
+        message: `Only ${event.availableTickets} tickets available` 
+      });
+    }
+    
+    event.availableTickets -= ticketsBooked;
+    event.bookings.push({
+      userId: userId,
+      ticketsBooked: ticketsBooked
+    });
+    
+    await event.save();
+    
+    res.status(200).json({ 
+      message: 'Event booked successfully',
+      booking: {
+        eventId: event._id,
+        eventName: event.eventName,
+        location: event.location,
+        eventDate: event.eventDate,
+        ticketsBooked: ticketsBooked,
+        totalPrice: event.price * ticketsBooked
+      }
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
